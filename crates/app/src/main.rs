@@ -2,9 +2,11 @@ use anyhow::Result;
 use winit::event_loop::{ControlFlow, EventLoop};
 
 mod app;
+mod error;
 
 fn main() -> Result<()> {
-    env_logger::init();
+    error::init();
+    log::info!("starting");
 
     let event_loop = EventLoop::new()?;
     // Sleep until an event arrives. Switch to Poll once there is a render loop.
