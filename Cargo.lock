@@ -147,6 +147,7 @@ dependencies = [
  "env_logger",
  "log",
  "raw-window-handle",
+ "thiserror 2.0.21",
  "winit",
 ]
 

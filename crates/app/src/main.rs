@@ -3,10 +3,11 @@ use winit::event_loop::{ControlFlow, EventLoop};
 
 mod app;
 mod error;
+mod logging;
 
 fn main() -> Result<()> {
-    error::init();
-    log::info!("starting");
+    logging::init();
+    log::info!("On foenem");
 
     let event_loop = EventLoop::new()?;
     // Sleep until an event arrives. Switch to Poll once there is a render loop.
@@ -14,5 +15,7 @@ fn main() -> Result<()> {
 
     let mut app = app::App::default();
     event_loop.run_app(&mut app)?;
+
+    log::info!("grave");
     Ok(())
 }
