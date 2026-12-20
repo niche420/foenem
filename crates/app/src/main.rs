@@ -4,6 +4,7 @@ use winit::event_loop::{ControlFlow, EventLoop};
 mod app;
 mod error;
 mod logging;
+mod stage;
 
 fn main() -> Result<()> {
     logging::init();
