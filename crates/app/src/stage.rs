@@ -52,6 +52,10 @@ impl Stage {
             .and_then(|n| n.checked_sub(2))
             .map(|i| Self::PIPELINE[i])
     }
+
+    pub fn title(self) -> String {
+        format!("Studio - {}", self.label())
+    }
 }
 
 #[cfg(test)]
