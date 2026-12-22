@@ -8,13 +8,15 @@ use winit::{
 };
 
 use crate::{
+    command::Command,
     event::{AppEvent, EventSender},
     stage::Stage,
+    state::{AppState, Effect},
 };
 
 pub struct App {
     window: Option<Window>,
-    stage: Stage,
+    state: AppState,
     events: EventSender,
 }
 
@@ -22,35 +24,37 @@ impl App {
     pub fn new(events: EventSender) -> Self {
         Self {
             window: None,
-            stage: Stage::default(),
+            state: AppState::default(),
             events,
         }
     }
 
-    fn set_stage(&mut self, stage: Stage) {
-        if stage == self.stage {
-            return;
-        }
-        log::info!("stage: {} -> {}", self.stage.label(), stage.label());
-        self.stage = stage;
-        if let Some(window) = &self.window {
-            window.set_title(&stage.title());
-            window.request_redraw();
+    /// Runs a command, then does whatever the window shell owes the result.
+    fn dispatch(&mut self, event_loop: &ActiveEventLoop, command: Command) {
+        match self.state.update(command) {
+            Effect::None => {}
+            Effect::Changed => {
+                if let Some(window) = &self.window {
+                    window.set_title(&self.state.stage.title());
+                    window.request_redraw();
+                }
+            }
+            Effect::Exit => event_loop.exit(),
         }
     }
 
+    /// Temporary dev navigation until the real stepper UI exists:
+    /// Right / Left walk the pipeline, Escape goes Home.
+    /// Keys emit commands, they never touch state.
     fn handle_key(&self, key: &Key) {
-        let target = match key {
-            Key::Named(NamedKey::ArrowRight) => match self.stage {
-                Stage::Home => Some(Stage::Capture),
-                stage => stage.next(),
-            },
-            Key::Named(NamedKey::ArrowLeft) => self.stage.prev(),
-            Key::Named(NamedKey::Escape) => Some(Stage::Home),
+        let command = match key {
+            Key::Named(NamedKey::ArrowRight) => Some(Command::NextStage),
+            Key::Named(NamedKey::ArrowLeft) => Some(Command::PrevStage),
+            Key::Named(NamedKey::Escape) => Some(Command::SetStage(Stage::Home)),
             _ => None,
         };
-        if let Some(stage) = target {
-            self.events.send(AppEvent::SetStage(stage));
+        if let Some(command) = command {
+            self.events.command(command);
         }
     }
 }
@@ -61,7 +65,7 @@ impl ApplicationHandler<AppEvent> for App {
             return;
         }
         let attrs = Window::default_attributes()
-            .with_title(self.stage.title())
+            .with_title(self.state.stage.title())
             .with_inner_size(LogicalSize::new(1440.0, 900.0));
         match event_loop.create_window(attrs) {
             Ok(window) => self.window = Some(window),
@@ -72,17 +76,18 @@ impl ApplicationHandler<AppEvent> for App {
         }
     }
 
-    fn user_event(&mut self, _event_loop: &ActiveEventLoop, event: AppEvent) {
+    fn user_event(&mut self, event_loop: &ActiveEventLoop, event: AppEvent) {
         match event {
-            AppEvent::SetStage(stage) => self.set_stage(stage),
+            AppEvent::Command(command) => self.dispatch(event_loop, command),
         }
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
         match event {
-            WindowEvent::CloseRequested => event_loop.exit(),
+            WindowEvent::CloseRequested => self.dispatch(event_loop, Command::Quit),
             WindowEvent::KeyboardInput {
-                event: KeyEvent {
+                event:
+                KeyEvent {
                     logical_key,
                     state: ElementState::Pressed,
                     repeat: false,

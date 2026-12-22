@@ -3,10 +3,12 @@ use event::{AppEvent, EventSender};
 use winit::event_loop::{ControlFlow, EventLoop};
 
 mod app;
+mod command;
 mod error;
 mod event;
 mod logging;
 mod stage;
+mod state;
 
 fn main() -> Result<()> {
     logging::init();

@@ -1,11 +1,12 @@
 use winit::event_loop::EventLoopProxy;
 
-use crate::stage::Stage;
+use crate::command::Command;
 
+/// Messages delivered to the app through the winit event loop.
 #[derive(Debug, Clone)]
 pub enum AppEvent {
-    /// Switch to another screen
-    SetStage(Stage),
+    /// Run a command. Sent by UI code and by background threads.
+    Command(Command),
 }
 
 #[derive(Debug, Clone)]
@@ -22,5 +23,10 @@ impl EventSender {
         if let Err(err) = self.0.send_event(event) {
             log::warn!("event loop closed, dropping {:?}", err.0);
         }
+    }
+
+    /// Shorthand for `send(AppEvent::Command(command))`.
+    pub fn command(&self, command: Command) {
+        self.send(AppEvent::Command(command));
     }
 }
