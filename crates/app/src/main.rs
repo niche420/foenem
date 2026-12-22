@@ -7,8 +7,10 @@ mod command;
 mod error;
 mod event;
 mod logging;
+mod project;
 mod stage;
 mod state;
+mod jobs;
 
 fn main() -> Result<()> {
     logging::init();
