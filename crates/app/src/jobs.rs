@@ -202,6 +202,30 @@ impl Job for DemoJob {
     }
 }
 
+/// The kinds of job the app can start. Plain data, so commands and effects
+/// can carry it. The shell turns it into a real `Job` with `build`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JobKind {
+    Demo,
+}
+
+impl JobKind {
+    pub fn name(self) -> &'static str {
+        match self {
+            JobKind::Demo => "Demo job",
+        }
+    }
+
+    pub fn build(self) -> Box<dyn Job> {
+        match self {
+            JobKind::Demo => Box::new(DemoJob {
+                steps: 100,
+                step_time: Duration::from_millis(50),
+            }),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
