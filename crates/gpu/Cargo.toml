@@ -1,0 +1,15 @@
+[package]
+name = "gpu"
+edition.workspace = true
+version.workspace = true
+readme.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords.workspace = true
+
+[dependencies]
+ash.workspace = true
+ash-window.workspace = true
+log.workspace = true
+raw-window-handle.workspace = true
+thiserror.workspace = true
