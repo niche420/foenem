@@ -4,9 +4,12 @@
 //! so the app crate never has to call `ash` itself.
 
 mod context;
+mod swapchain;
+mod device;
 
 pub use ash;
 pub use context::{Context, ContextOptions};
+pub use swapchain::{Acquire, Present, Swapchain};
 
 use thiserror::Error;
 
@@ -18,11 +21,15 @@ pub enum GpuError {
     #[error("vulkan call failed: {0}")]
     Vulkan(#[from] ash::vk::Result),
 
-    #[error("window handle unavailable: {0}")]
+    #[error("handle unavailable: {0}")]
     Handle(#[from] raw_window_handle::HandleError),
 
     #[error("no suitable GPU: {0}")]
     NoSuitableDevice(String),
+
+    /// Happens while the window is minimized. Skip rendering until it is back.
+    #[error("the window has no area to draw into")]
+    ZeroSize,
 }
 
 pub type Result<T> = std::result::Result<T, GpuError>;
