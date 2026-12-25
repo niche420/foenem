@@ -6,6 +6,7 @@
 mod context;
 mod swapchain;
 mod device;
+mod frames;
 
 pub use ash;
 pub use context::{Context, ContextOptions};
