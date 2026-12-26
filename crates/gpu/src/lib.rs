@@ -4,12 +4,15 @@
 //! so the app crate never has to call `ash` itself.
 
 mod context;
-mod swapchain;
 mod device;
 mod frames;
+mod gpu;
+mod swapchain;
 
 pub use ash;
 pub use context::{Context, ContextOptions};
+pub use frames::{FRAMES_IN_FLIGHT, FrameOutcome, Frames, Target};
+pub use gpu::Gpu;
 pub use swapchain::{Acquire, Present, Swapchain};
 
 use thiserror::Error;
