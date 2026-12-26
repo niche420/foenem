@@ -7,6 +7,7 @@ mod context;
 mod device;
 mod frames;
 mod gpu;
+mod immediate;
 mod swapchain;
 mod resources;
 
@@ -14,6 +15,8 @@ pub use ash;
 pub use context::{Context, ContextOptions};
 pub use frames::{FRAMES_IN_FLIGHT, FrameOutcome, Frames, Target};
 pub use gpu::Gpu;
+pub use gpu_allocator::MemoryLocation;
+pub use resources::{Buffer, Image, SharedAllocator};
 pub use swapchain::{Acquire, Present, Swapchain};
 
 use thiserror::Error;
