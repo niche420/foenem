@@ -75,7 +75,7 @@ impl Gpu {
         }
     }
 
-    /// Fills the window with one colour. Handy until there is real content.
+    /// Fills the window with one color. Handy until there is real content.
     pub fn clear(&mut self, color: [f32; 4]) -> Result<bool> {
         self.render(|device, cmd, target| {
             target.begin_rendering(device, cmd, color);
@@ -95,5 +95,15 @@ impl Gpu {
             Err(GpuError::ZeroSize) => Ok(false),
             Err(err) => Err(err),
         }
+    }
+
+    /// The Vulkan context, for code that creates its own GPU resources.
+    pub fn context(&self) -> &Context {
+        &self.ctx
+    }
+
+    /// Color format of the window's images. UI and scene passes must use it.
+    pub fn color_format(&self) -> vk::Format {
+        self.swapchain.format
     }
 }

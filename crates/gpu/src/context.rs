@@ -1,3 +1,7 @@
+use crate::resources::create_allocator;
+use std::sync::Arc;
+use std::mem::ManuallyDrop;
+use crate::resources::SharedAllocator;
 use crate::device;
 use std::{
     borrow::Cow,
@@ -44,6 +48,8 @@ pub struct Context {
     pub device: ash::Device,
     pub queue_family: u32,
     pub queue: vk::Queue,
+    // Dropped by hand in `Drop`, before the device is destroyed.
+    allocator: ManuallyDrop<SharedAllocator>,
 }
 
 impl Context {
@@ -114,6 +120,17 @@ impl Context {
         };
         let queue = unsafe { device.get_device_queue(picked.queue_family, 0) };
 
+        let allocator = match create_allocator(&instance, &device, picked.device) {
+            Ok(allocator) => allocator,
+            Err(err) => {
+                unsafe {
+                    device.destroy_device(None);
+                    destroy_instance_parts(&instance, &debug, Some(surface), &surface_loader)
+                };
+                return Err(err);
+            }
+        };
+
         Ok(Self {
             _entry: entry,
             instance,
@@ -125,6 +142,7 @@ impl Context {
             device,
             queue_family: picked.queue_family,
             queue,
+            allocator: ManuallyDrop::new(allocator)
         })
     }
 
@@ -135,6 +153,12 @@ impl Context {
             log::warn!("device_wait_idle failed: {err}");
         }
     }
+
+    /// The shared memory allocator. Buffers and images keep a clone of it, and
+    /// must all be dropped before the `Context`.
+    pub fn allocator(&self) -> &SharedAllocator {
+        &self.allocator
+    }
 }
 
 impl Drop for Context {
@@ -143,6 +167,16 @@ impl Drop for Context {
         // pipelines) must already be gone. Owners drop before the Context.
         unsafe {
             self.wait_idle();
+            let users = Arc::strong_count(&self.allocator) - 1;
+            if users > 0 {
+                log::error!(
+                    "{users} GPU buffers or images outlive the context, \
++            drop them before the Gpu"
+                );
+            }
+            // Frees the memory blocks, so it has to happen while the device
+            // still exists.
+            ManuallyDrop::drop(&mut self.allocator);
             self.device.destroy_device(None);
             destroy_instance_parts(
                 &self.instance,
@@ -236,7 +270,7 @@ unsafe extern "system" fn debug_callback(
     } else {
         unsafe { CStr::from_ptr((*data).p_message) }.to_string_lossy()
     };
-    
+
     if severity.contains(vk::DebugUtilsMessageSeverityFlagsEXT::ERROR) {
         log::error!("[vulkan {kind:?}] {message}");
     } else if severity.contains(vk::DebugUtilsMessageSeverityFlagsEXT::WARNING) {
@@ -244,7 +278,7 @@ unsafe extern "system" fn debug_callback(
     } else {
         log::debug!("[vulkan {kind:?}] {message}");
     }
-    
+
     // FALSE means: do not abort the call that triggered the message.
     vk::FALSE
 }

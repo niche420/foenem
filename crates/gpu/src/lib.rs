@@ -8,6 +8,7 @@ mod device;
 mod frames;
 mod gpu;
 mod swapchain;
+mod resources;
 
 pub use ash;
 pub use context::{Context, ContextOptions};
@@ -34,6 +35,12 @@ pub enum GpuError {
     /// Happens while the window is minimized. Skip rendering until it is back.
     #[error("the window has no area to draw into")]
     ZeroSize,
+
+    #[error("GPU memory allocation failed: {0}")]
+    Allocation(#[from] gpu_allocator::AllocationError),
+
+    #[error("{0}")]
+    InvalidUse(&'static str),
 }
 
 pub type Result<T> = std::result::Result<T, GpuError>;
