@@ -2,8 +2,9 @@
 //!
 //! Per frame, in this order:
 //!
-//! 1. `prepare`: upload textures and mesh data. Does the work that has to
-//!    happen outside a render pass.
+//! 0. `update_textures`: for every egui frame, drawn or not.
+//! 1. `prepare`: upload mesh data. Does the work that has to happen outside a
+//!    render pass.
 //! 2. `Target::begin_rendering`, then whatever draws below the UI.
 //! 3. `draw`: record the egui draw calls.
 //! 4. `Target::end_rendering`.
@@ -78,7 +79,14 @@ impl Painter {
         })
     }
 
-    /// Uploads this frame's textures and mesh data.
+    /// Applies the texture changes egui asked for. This has to happen for
+    /// every egui frame, even one that never gets drawn, or egui and the GPU
+    /// disagree about which textures exist.
+    pub fn update_textures(&mut self, ctx: &Context, delta: &TexturesDelta) -> Result<()> {
+        self.textures.update(ctx, delta)
+    }
+
+    /// Uploads this frame's mesh data.
     ///
     /// `frame` and `extent` come from the `Target` of this frame.
     /// `pixels_per_point` is the scale egui ran with.
@@ -88,11 +96,8 @@ impl Painter {
         frame: usize,
         extent: vk::Extent2D,
         pixels_per_point: f32,
-        textures_delta: &TexturesDelta,
         primitives: &[ClippedPrimitive],
     ) -> Result<()> {
-        self.textures.update(ctx, textures_delta)?;
-
         self.frame = frame;
         self.screen_points = [
             extent.width as f32 / pixels_per_point,

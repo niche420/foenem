@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use gpu::{ContextOptions, Gpu};
+use ui::UiHost;
 use winit::{
     application::ApplicationHandler,
     dpi::LogicalSize,
@@ -16,11 +17,13 @@ use crate::{
     jobs::{JobKind, JobManager, Notify},
     stage::Stage,
     state::{AppState, Effect},
+    view,
 };
 
 pub struct App {
-    // `gpu` must stay above `window`: fields drop in order, and the GPU's
-    // surface has to go before the window it was made from.
+    // Fields drop in order: the UI must go before the GPU it draws with, and
+    // the GPU's surface must go before the window it was made from.
+    ui: Option<UiHost>,
     gpu: Option<Gpu>,
     window: Option<Window>,
     state: AppState,
@@ -35,6 +38,7 @@ impl App {
         let sender = events.clone();
         let notify: Notify = Arc::new(move |event| sender.command(Command::JobEvent(event)));
         Self {
+            ui: None,
             gpu: None,
             window: None,
             state: AppState::default(),
@@ -57,6 +61,7 @@ impl App {
             Effect::Exit => {
                 self.jobs.shutdown();
                 // Tear the GPU down while the window still exists.
+                self.ui = None;
                 self.gpu = None;
                 event_loop.exit();
             }
@@ -71,17 +76,60 @@ impl App {
     }
 
     fn redraw(&mut self, event_loop: &ActiveEventLoop) {
-        let Some(gpu) = &mut self.gpu else { return };
-        match gpu.clear(stage_color(self.state.stage)) {
+        let Self {
+            ui: host,
+            gpu,
+            window,
+            state,
+            events,
+            ..
+        } = self;
+        let (Some(host), Some(gpu), Some(window)) = (host.as_mut(), gpu.as_mut(), window.as_ref())
+        else {
+            return;
+        };
+
+        // Build the interface, and send what the user did back through the
+        // same command path as everything else.
+        let mut commands = Vec::new();
+        let mut frame = host.run(window, |ui| commands = view::show(ui, state));
+        for command in commands {
+            events.command(command);
+        }
+        // Texture changes are handed out once, so apply them even if the
+        // swapchain turns out to be unusable and nothing is drawn.
+        if let Err(err) = host.upload_textures(gpu.context(), &mut frame) {
+            log::error!("could not upload UI textures: {err}");
+        }
+        let repaint_now = frame.repaint_delay.is_zero();
+        let clear = stage_color(state.stage);
+
+        let result = gpu.render(|ctx, device, cmd, target| {
+            // Uploads must happen outside the render pass.
+            let ready = match host.prepare(ctx, target, &frame) {
+                Ok(()) => true,
+                Err(err) => {
+                    log::error!("could not prepare the UI: {err}");
+                    false
+                }
+            };
+            target.begin_rendering(device, cmd, clear);
+            if ready {
+                host.draw(device, cmd, target);
+            }
+            target.end_rendering(device, cmd);
+        });
+
+        match result {
             // The swapchain was out of date, so go again right away.
-            Ok(true) => {
-                if let Some(window) = &self.window {
+            Ok(again) => {
+                if again || repaint_now {
                     window.request_redraw();
                 }
             }
-            Ok(false) => {}
             Err(err) => {
                 log::error!("rendering failed: {err}");
+                self.ui = None;
                 self.gpu = None;
                 event_loop.exit();
             }
@@ -157,6 +205,14 @@ impl ApplicationHandler<AppEvent> for App {
         match gpu {
             Ok(gpu) => {
                 log::info!("GPU ready: {}", gpu.device_name());
+                match UiHost::new(gpu.context(), gpu.color_format(), &window) {
+                    Ok(ui) => self.ui = Some(ui),
+                    Err(err) => {
+                        log::error!("could not start the UI: {err}");
+                        event_loop.exit();
+                        return;
+                    }
+                }
                 self.gpu = Some(gpu);
                 self.window = Some(window);
                 self.refresh_window();
@@ -175,6 +231,17 @@ impl ApplicationHandler<AppEvent> for App {
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+        // egui sees every event first. If it used one up (typing into a text
+        // field, say), the dev shortcuts below must not also react to it.
+        let mut consumed = false;
+        if let (Some(ui), Some(window)) = (&mut self.ui, &self.window) {
+            let response = ui.on_window_event(window, &event);
+            consumed = response.consumed;
+            if response.repaint {
+                window.request_redraw();
+            }
+        }
+
         match event {
             WindowEvent::CloseRequested => self.dispatch(event_loop, Command::Quit),
             WindowEvent::Resized(size) => {
@@ -195,7 +262,7 @@ impl ApplicationHandler<AppEvent> for App {
                     ..
                 },
                 ..
-            } => self.handle_key(&logical_key),
+            } if !consumed => self.handle_key(&logical_key),
             _ => {}
         }
     }

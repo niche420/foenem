@@ -11,6 +11,7 @@ mod project;
 mod stage;
 mod state;
 mod jobs;
+mod view;
 
 fn main() -> Result<()> {
     logging::init();

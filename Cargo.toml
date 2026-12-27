@@ -14,7 +14,7 @@ keywords = ["graphics"]
 anyhow = "1"
 ash = "0.38"
 ash-window = "0.13"
-egui = "0.38.0"
+egui = { version = "0.38.0", features = ["default_fonts"] }
 egui-winit = "0.38.0"
 env_logger = "0.11.13"
 gpu-allocator = "0.28.0"
@@ -34,3 +34,9 @@ opt-level = 3
 [profile.release]
 lto = "thin"
 codegen-units = 1
+
+# egui 0.38.0's `default_fonts` feature needs epaint_default_fonts 0.38.0, which
+# is not on crates.io yet. Take it from the egui repo at the same tag instead.
+# Delete this section once the crate is published.
+[patch.crates-io]
+epaint_default_fonts = { git = "https://github.com/emilk/egui", tag = "0.38.0" }
