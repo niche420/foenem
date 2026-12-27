@@ -19,6 +19,9 @@ pub enum FrameOutcome {
 /// The image a frame is drawing into.
 #[derive(Debug, Clone, Copy)]
 pub struct Target {
+    /// Which of the frames in flight this is, from 0 to `FRAMES_IN_FLIGHT - 1`.
+    /// Per-frame resources (like UI vertex buffers) are indexed by it.
+    pub frame: usize,
     pub image: vk::Image,
     pub view: vk::ImageView,
     pub format: vk::Format,
@@ -143,6 +146,7 @@ impl Frames {
         };
         let slot = index as usize;
         let target = Target {
+            frame: self.current,
             image: swapchain.images[slot],
             view: swapchain.views[slot],
             format: swapchain.format,

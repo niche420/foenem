@@ -28,6 +28,9 @@ pub struct Textures {
     layout: vk::DescriptorSetLayout,
     samplers: HashMap<SamplerKey, vk::Sampler>,
     textures: HashMap<TextureId, Texture>,
+    /// Textures egui is done with. They are freed on the next update rather
+    /// than at once, because this frame's commands may still point at them.
+    pending_free: Vec<TextureId>,
 }
 
 impl Textures {
@@ -72,6 +75,7 @@ impl Textures {
             layout,
             samplers: HashMap::new(),
             textures: HashMap::new(),
+            pending_free: Vec::new(),
         })
     }
 
@@ -92,10 +96,17 @@ impl Textures {
     /// this waits for the GPU to go idle first. That keeps it correct without
     /// tracking which frame in flight still uses which texture.
     pub fn update(&mut self, ctx: &Context, delta: &egui::TexturesDelta) -> Result<()> {
-        if delta.set.is_empty() && delta.free.is_empty() {
+        if self.pending_free.is_empty() && delta.set.is_empty() && delta.free.is_empty() {
             return Ok(());
         }
         ctx.wait_idle();
+
+        // The frames that used these are done now.
+        for id in std::mem::take(&mut self.pending_free) {
+            if let Some(texture) = self.textures.remove(&id) {
+                self.release_set(texture.set);
+            }
+        }
 
         // Several deltas can queue up for one texture; they must be applied in
         // order, so a patch never lands before the image it patches.
@@ -104,11 +115,7 @@ impl Textures {
                 self.set_texture(ctx, *id, image_delta)?;
             }
         }
-        for id in &delta.free {
-            if let Some(texture) = self.textures.remove(id) {
-                self.release_set(texture.set);
-            }
-        }
+        self.pending_free.extend(delta.free.iter().copied());
         Ok(())
     }
 

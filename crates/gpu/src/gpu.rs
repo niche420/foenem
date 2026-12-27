@@ -58,7 +58,7 @@ impl Gpu {
     /// been drawn. The caller should ask for another redraw.
     pub fn render(
         &mut self,
-        record: impl FnOnce(&ash::Device, vk::CommandBuffer, &Target),
+        record: impl FnOnce(&Context, &ash::Device, vk::CommandBuffer, &Target),
     ) -> Result<bool> {
         if self.size.0 == 0 || self.size.1 == 0 {
             return Ok(false);
@@ -66,7 +66,11 @@ impl Gpu {
         if self.needs_recreate && !self.recreate_swapchain()? {
             return Ok(false);
         }
-        match self.frames.draw(&self.swapchain, record)? {
+        let ctx = &self.ctx;
+        let outcome = self.frames.draw(&self.swapchain, |device, cmd, target| {
+            record(ctx, device, cmd, target)
+        })?;
+        match outcome {
             FrameOutcome::Ok => Ok(false),
             FrameOutcome::Recreate => {
                 self.needs_recreate = true;
@@ -77,7 +81,7 @@ impl Gpu {
 
     /// Fills the window with one color. Handy until there is real content.
     pub fn clear(&mut self, color: [f32; 4]) -> Result<bool> {
-        self.render(|device, cmd, target| {
+        self.render(|_, device, cmd, target| {
             target.begin_rendering(device, cmd, color);
             target.end_rendering(device, cmd);
         })
