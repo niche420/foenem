@@ -1,6 +1,7 @@
-use std::sync::Arc;
+use std::{sync::Arc, time::Instant};
 
-use gpu::{ContextOptions, Gpu};
+use gpu::{Context, ContextOptions, Gpu, ash::vk};
+use render::{FrameInfo, TestPattern, Viewport};
 use ui::UiHost;
 use winit::{
     application::ApplicationHandler,
@@ -21,14 +22,20 @@ use crate::{
 };
 
 pub struct App {
-    // Fields drop in order: the UI must go before the GPU it draws with, and
-    // the GPU's surface must go before the window it was made from.
+    // Fields drop in order: the viewport and the UI must go before the GPU
+    // they draw with, and the GPU's surface must go before the window it was
+    // made from.
+    viewport: Option<Viewport>,
+    /// How egui shows the viewport image. Set once the viewport exists.
+    viewport_texture: Option<egui::TextureId>,
     ui: Option<UiHost>,
     gpu: Option<Gpu>,
     window: Option<Window>,
     state: AppState,
     events: EventSender,
     jobs: JobManager,
+    started: Instant,
+    frames_drawn: u64,
 }
 
 impl App {
@@ -38,12 +45,16 @@ impl App {
         let sender = events.clone();
         let notify: Notify = Arc::new(move |event| sender.command(Command::JobEvent(event)));
         Self {
+            viewport: None,
+            viewport_texture: None,
             ui: None,
             gpu: None,
             window: None,
             state: AppState::default(),
             events,
             jobs: JobManager::new(notify),
+            started: Instant::now(),
+            frames_drawn: 0,
         }
     }
 
@@ -61,6 +72,7 @@ impl App {
             Effect::Exit => {
                 self.jobs.shutdown();
                 // Tear the GPU down while the window still exists.
+                self.viewport = None;
                 self.ui = None;
                 self.gpu = None;
                 event_loop.exit();
@@ -77,11 +89,15 @@ impl App {
 
     fn redraw(&mut self, event_loop: &ActiveEventLoop) {
         let Self {
+            viewport,
+            viewport_texture,
             ui: host,
             gpu,
             window,
             state,
             events,
+            started,
+            frames_drawn,
             ..
         } = self;
         let (Some(host), Some(gpu), Some(window)) = (host.as_mut(), gpu.as_mut(), window.as_ref())
@@ -91,9 +107,10 @@ impl App {
 
         // Build the interface, and send what the user did back through the
         // same command path as everything else.
-        let mut commands = Vec::new();
-        let mut frame = host.run(window, |ui| commands = view::show(ui, state));
-        for command in commands {
+        let mut out = view::Output::default();
+        let texture = *viewport_texture;
+        let mut frame = host.run(window, |ui| out = view::show(ui, state, texture));
+        for command in out.commands.drain(..) {
             events.command(command);
         }
         // Texture changes are handed out once, so apply them even if the
@@ -101,10 +118,39 @@ impl App {
         if let Err(err) = host.upload_textures(gpu.context(), &mut frame) {
             log::error!("could not upload UI textures: {err}");
         }
-        let repaint_now = frame.repaint_delay.is_zero();
+
+        // The viewport follows the panel it is shown in.
+        let mut viewport_shown = false;
+        if let Some([width, height]) = out.viewport_size {
+            match sync_viewport(
+                gpu.context(),
+                host,
+                viewport,
+                viewport_texture,
+                vk::Extent2D { width, height },
+            ) {
+                Ok(()) => viewport_shown = viewport_texture.is_some(),
+                Err(err) => log::error!("viewport failed: {err}"),
+            }
+        }
+        let info = FrameInfo {
+            time: started.elapsed().as_secs_f32(),
+            frame: *frames_drawn,
+        };
+        let animated = viewport_shown && viewport.as_ref().is_some_and(|v| v.animated());
+        // The first time the viewport appears, egui has not seen its texture
+        // yet, so show it on the next frame.
+        let first_time = viewport_shown && texture.is_none();
+        let repaint_now = frame.repaint_delay.is_zero() || animated || first_time;
         let clear = stage_color(state.stage);
 
         let result = gpu.render(|ctx, device, cmd, target| {
+            // Everything that draws into an image of its own goes first,
+            // outside the window's render pass.
+            if viewport_shown && let Some(viewport) = viewport.as_mut() {
+                viewport.render(device, cmd, target.frame, &info);
+            }
+
             // Uploads must happen outside the render pass.
             let ready = match host.prepare(ctx, target, &frame) {
                 Ok(()) => true,
@@ -123,12 +169,14 @@ impl App {
         match result {
             // The swapchain was out of date, so go again right away.
             Ok(again) => {
+                *frames_drawn += 1;
                 if again || repaint_now {
                     window.request_redraw();
                 }
             }
             Err(err) => {
                 log::error!("rendering failed: {err}");
+                self.viewport = None;
                 self.ui = None;
                 self.gpu = None;
                 event_loop.exit();
@@ -266,4 +314,28 @@ impl ApplicationHandler<AppEvent> for App {
             _ => {}
         }
     }
+}
+/// Creates the viewport the first time it is needed, and keeps its image the
+/// size of the panel it is shown in.
+fn sync_viewport(
+    ctx: &Context,
+    host: &mut UiHost,
+    viewport: &mut Option<Viewport>,
+    texture: &mut Option<egui::TextureId>,
+    extent: vk::Extent2D,
+) -> gpu::Result<()> {
+    match (viewport.as_mut(), *texture) {
+        (Some(viewport), Some(id)) => {
+            if viewport.resize(ctx, extent)? {
+                host.replace_image(ctx, id, viewport.view())?;
+            }
+        }
+        _ => {
+            let created = Viewport::new(ctx, extent, Box::new(TestPattern::new()))?;
+            *texture = Some(host.register_image(created.view())?);
+            log::info!("viewport ready: {}", created.renderer_name());
+            *viewport = Some(created);
+        }
+    }
+    Ok(())
 }

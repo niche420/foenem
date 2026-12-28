@@ -9,6 +9,7 @@ keywords.workspace = true
 
 [dependencies]
 gpu.path = "../gpu"
+render.path = "../render"
 ui.path = "../ui"
 
 anyhow.workspace = true

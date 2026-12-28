@@ -7,21 +7,57 @@ use crate::{
     state::{AppState, JobStatus},
 };
 
-/// Draws the whole window and returns what the user asked for this frame.
-pub fn show(ui: &mut egui::Ui, state: &AppState) -> Vec<Command> {
-    let mut commands = Vec::new();
+/// What the window wants this frame.
+#[derive(Default)]
+pub struct Output {
+    /// What the user asked for.
+    pub commands: Vec<Command>,
+    /// The viewport is on screen and wants an image this many pixels big.
+    pub viewport_size: Option<[u32; 2]>,
+}
+
+/// Draws the whole window. `viewport` is the egui texture of the viewport
+/// image, once it exists.
+pub fn show(ui: &mut egui::Ui, state: &AppState, viewport: Option<egui::TextureId>) -> Output {
+    let mut out = Output::default();
+    let commands = &mut out.commands;
 
     egui::Panel::top("stepper").show(ui, |ui| {
-        stepper(ui, state, &mut commands);
+        stepper(ui, state, commands);
     });
     egui::Panel::bottom("status").show(ui, |ui| {
-        status_bar(ui, state, &mut commands);
+        status_bar(ui, state, commands);
     });
-    egui::CentralPanel::default().show(ui, |ui| {
-        screen(ui, state.stage);
+    let viewport_size = &mut out.viewport_size;
+    egui::CentralPanel::default().show(ui, |ui| match state.stage {
+        Stage::Compose => *viewport_size = viewport_area(ui, viewport),
+        stage => screen(ui, stage),
     });
 
-    commands
+    out
+}
+
+/// Fills the panel with the viewport image. Returns the size in pixels the
+/// image should have to match the panel.
+fn viewport_area(ui: &mut egui::Ui, texture: Option<egui::TextureId>) -> Option<[u32; 2]> {
+    let size = ui.available_size();
+    let ppp = ui.pixels_per_point();
+    let pixels = [
+        (size.x * ppp).round().max(0.0) as u32,
+        (size.y * ppp).round().max(0.0) as u32,
+    ];
+    if pixels[0] < 1 || pixels[1] < 1 {
+        return None;
+    }
+    match texture {
+        Some(id) => {
+            ui.image(egui::load::SizedTexture::new(id, size));
+        }
+        None => {
+            ui.label("Starting viewport...");
+        }
+    }
+    Some(pixels)
 }
 
 /// Home, then the six pipeline steps. The current one is highlighted.

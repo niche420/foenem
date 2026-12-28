@@ -86,6 +86,26 @@ impl Painter {
         self.textures.update(ctx, delta)
     }
 
+    /// See `Textures::add_external`.
+    pub fn add_external(&mut self, view: vk::ImageView) -> Result<TextureId> {
+        self.textures.add_external(view)
+    }
+
+    /// See `Textures::replace_external`.
+    pub fn replace_external(
+        &mut self,
+        ctx: &Context,
+        id: TextureId,
+        view: vk::ImageView,
+    ) -> Result<()> {
+        self.textures.replace_external(ctx, id, view)
+    }
+
+    /// See `Textures::remove_external`.
+    pub fn remove_external(&mut self, ctx: &Context, id: TextureId) {
+        self.textures.remove_external(ctx, id);
+    }
+
     /// Uploads this frame's mesh data.
     ///
     /// `frame` and `extent` come from the `Target` of this frame.

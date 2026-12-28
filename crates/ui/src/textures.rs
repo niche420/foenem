@@ -31,6 +31,10 @@ pub struct Textures {
     /// Textures egui is done with. They are freed on the next update rather
     /// than at once, because this frame's commands may still point at them.
     pending_free: Vec<TextureId>,
+    /// Images owned by someone else (a 3D viewport, say) that egui shows as
+    /// `TextureId::User`. Only the descriptor set lives here, not the image.
+    external: HashMap<u64, vk::DescriptorSet>,
+    next_external: u64,
 }
 
 impl Textures {
@@ -76,6 +80,8 @@ impl Textures {
             samplers: HashMap::new(),
             textures: HashMap::new(),
             pending_free: Vec::new(),
+            external: HashMap::new(),
+            next_external: 0,
         })
     }
 
@@ -86,7 +92,53 @@ impl Textures {
 
     /// The descriptor set to bind when drawing with `id`.
     pub fn descriptor_set(&self, id: TextureId) -> Option<vk::DescriptorSet> {
-        self.textures.get(&id).map(|texture| texture.set)
+        match id {
+            TextureId::User(n) => self.external.get(&n).copied(),
+            TextureId::Managed(_) => self.textures.get(&id).map(|texture| texture.set),
+        }
+    }
+
+    /// Lets egui show an image that someone else owns. `view` must be in
+    /// `SHADER_READ_ONLY_OPTIMAL` whenever egui draws, and must outlive its
+    /// registration (call `remove_external` before destroying the image).
+    pub fn add_external(&mut self, view: vk::ImageView) -> Result<TextureId> {
+        let sampler = self.sampler(&egui::TextureOptions::LINEAR)?;
+        let set = self.make_set(view, sampler)?;
+        let n = self.next_external;
+        self.next_external += 1;
+        self.external.insert(n, set);
+        Ok(TextureId::User(n))
+    }
+
+    /// Points an external texture at a new image view, for when the image was
+    /// recreated (a resized viewport). The id stays the same.
+    pub fn replace_external(
+        &mut self,
+        ctx: &Context,
+        id: TextureId,
+        view: vk::ImageView,
+    ) -> Result<()> {
+        let TextureId::User(n) = id else {
+            return Err(GpuError::InvalidUse("not an external texture id"));
+        };
+        let sampler = self.sampler(&egui::TextureOptions::LINEAR)?;
+        // Commands in flight may still use the old set.
+        ctx.wait_idle();
+        let set = self.make_set(view, sampler)?;
+        if let Some(old) = self.external.insert(n, set) {
+            self.release_set(old);
+        }
+        Ok(())
+    }
+
+    /// Forgets an external texture. Call before destroying its image.
+    pub fn remove_external(&mut self, ctx: &Context, id: TextureId) {
+        if let TextureId::User(n) = id {
+            if let Some(set) = self.external.remove(&n) {
+                ctx.wait_idle();
+                self.release_set(set);
+            }
+        }
     }
 
     /// Applies the texture changes egui asked for this frame. Call before

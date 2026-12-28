@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use egui::{ClippedPrimitive, TexturesDelta, ViewportId};
+use egui::{ClippedPrimitive, TextureId, TexturesDelta, ViewportId};
 use gpu::{
     Context, Result, Target,
     ash::{self, vk},
@@ -84,6 +84,28 @@ impl UiHost {
             pixels_per_point: output.pixels_per_point,
             repaint_delay,
         }
+    }
+
+    /// Makes an image owned by someone else usable in egui, as
+    /// `ui.image(SizedTexture::new(id, size))`. The image has to be in
+    /// `SHADER_READ_ONLY_OPTIMAL` by the time the UI is drawn.
+    pub fn register_image(&mut self, view: vk::ImageView) -> Result<TextureId> {
+        self.painter.add_external(view)
+    }
+
+    /// Points a registered image at its replacement, after a resize.
+    pub fn replace_image(
+        &mut self,
+        ctx: &Context,
+        id: TextureId,
+        view: vk::ImageView,
+    ) -> Result<()> {
+        self.painter.replace_external(ctx, id, view)
+    }
+
+    /// Stops showing a registered image. Do this before destroying it.
+    pub fn remove_image(&mut self, ctx: &Context, id: TextureId) {
+        self.painter.remove_external(ctx, id);
     }
 
     /// Applies the frame's texture changes. Call this for every frame from
