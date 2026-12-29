@@ -1,6 +1,8 @@
 //! What the window shows. Reads `AppState` and returns commands; it never
 //! changes state itself.
 
+use render::CameraInput;
+
 use crate::{
     command::Command,
     stage::Stage,
@@ -14,6 +16,8 @@ pub struct Output {
     pub commands: Vec<Command>,
     /// The viewport is on screen and wants an image this many pixels big.
     pub viewport_size: Option<[u32; 2]>,
+    /// What the user did to the viewport camera.
+    pub camera_input: CameraInput,
 }
 
 /// Draws the whole window. `viewport` is the egui texture of the viewport
@@ -29,17 +33,24 @@ pub fn show(ui: &mut egui::Ui, state: &AppState, viewport: Option<egui::TextureI
         status_bar(ui, state, commands);
     });
     let viewport_size = &mut out.viewport_size;
+    let camera_input = &mut out.camera_input;
     egui::CentralPanel::default().show(ui, |ui| match state.stage {
-        Stage::Compose => *viewport_size = viewport_area(ui, viewport),
+        Stage::Compose => *viewport_size = viewport_area(ui, viewport, camera_input),
         stage => screen(ui, stage),
     });
 
     out
 }
 
-/// Fills the panel with the viewport image. Returns the size in pixels the
-/// image should have to match the panel.
-fn viewport_area(ui: &mut egui::Ui, texture: Option<egui::TextureId>) -> Option<[u32; 2]> {
+/// Fills the panel with the viewport image and reads the mouse over it:
+/// left drag orbits, middle or right drag (or shift + left drag) pans, and
+/// the wheel zooms. Returns the size in pixels the image should have to match
+/// the panel.
+fn viewport_area(
+    ui: &mut egui::Ui,
+    texture: Option<egui::TextureId>,
+    camera: &mut CameraInput,
+) -> Option<[u32; 2]> {
     let size = ui.available_size();
     let ppp = ui.pixels_per_point();
     let pixels = [
@@ -51,7 +62,24 @@ fn viewport_area(ui: &mut egui::Ui, texture: Option<egui::TextureId>) -> Option<
     }
     match texture {
         Some(id) => {
-            ui.image(egui::load::SizedTexture::new(id, size));
+            let image = egui::Image::new(egui::load::SizedTexture::new(id, size))
+                .sense(egui::Sense::click_and_drag());
+            let response = ui.add(image);
+
+            let drag = response.drag_delta();
+            let drag = [drag.x, drag.y];
+            let shift = ui.input(|i| i.modifiers.shift);
+            if response.dragged_by(egui::PointerButton::Middle)
+                || response.dragged_by(egui::PointerButton::Secondary)
+                || (shift && response.dragged_by(egui::PointerButton::Primary))
+            {
+                camera.pan = drag;
+            } else if response.dragged_by(egui::PointerButton::Primary) {
+                camera.orbit = drag;
+            }
+            if response.hovered() {
+                camera.zoom = ui.input(|i| i.smooth_scroll_delta.y);
+            }
         }
         None => {
             ui.label("Starting viewport...");
