@@ -10,6 +10,19 @@ pub struct FrameInfo {
     pub time: f32,
     /// How many frames have been drawn.
     pub frame: u64,
+    /// The camera's view and projection multiplied together, column-major.
+    /// The viewport fills this in from its camera.
+    pub view_proj: [[f32; 4]; 4],
+}
+
+impl FrameInfo {
+    pub fn new(time: f32, frame: u64) -> Self {
+        Self {
+            time,
+            frame,
+            view_proj: crate::math::IDENTITY,
+        }
+    }
 }
 
 /// One way of drawing the viewport.

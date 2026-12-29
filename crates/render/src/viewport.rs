@@ -3,11 +3,11 @@ use gpu::{
     ash::{self, vk},
 };
 
-use crate::{FrameInfo, Renderer};
+use crate::{FrameInfo, OrbitCamera, Renderer};
 
 /// The viewport image is a plain 8-bit image in display colours, like the
 /// swapchain, so egui can show it as it is.
-const FORMAT: vk::Format = vk::Format::R8G8B8A8_UNORM;
+pub const FORMAT: vk::Format = vk::Format::R8G8B8A8_UNORM;
 
 /// The image a renderer draws into, and the renderer itself.
 ///
@@ -16,6 +16,7 @@ const FORMAT: vk::Format = vk::Format::R8G8B8A8_UNORM;
 pub struct Viewport {
     image: Image,
     renderer: Box<dyn Renderer>,
+    camera: OrbitCamera,
     /// False until the first frame, when the image has no contents to keep.
     written: bool,
 }
@@ -31,8 +32,13 @@ impl Viewport {
         Ok(Self {
             image,
             renderer,
+            camera: OrbitCamera::default(),
             written: false,
         })
+    }
+
+    pub fn camera_mut(&mut self) -> &mut OrbitCamera {
+        &mut self.camera
     }
 
     /// The view egui samples from. Changes when `resize` returns `true`.
@@ -78,6 +84,12 @@ impl Viewport {
         frame: usize,
         info: &FrameInfo,
     ) {
+        // Renderers get the camera as a matrix for this image's shape.
+        let aspect = self.image.extent.width as f32 / self.image.extent.height as f32;
+        let info = FrameInfo {
+            view_proj: self.camera.view_proj(aspect),
+            ..*info
+        };
         let target = Target {
             frame,
             image: self.image.handle,
@@ -108,7 +120,7 @@ impl Viewport {
             },
         );
 
-        self.renderer.render(device, cmd, &target, info);
+        self.renderer.render(device, cmd, &target, &info);
 
         barrier(
             device,

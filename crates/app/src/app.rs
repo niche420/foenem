@@ -1,7 +1,7 @@
 use std::{sync::Arc, time::Instant};
 
 use gpu::{Context, ContextOptions, Gpu, ash::vk};
-use render::{FrameInfo, TestPattern, Viewport};
+use render::{FrameInfo, GridRenderer, VIEWPORT_FORMAT, Viewport};
 use ui::UiHost;
 use winit::{
     application::ApplicationHandler,
@@ -133,15 +133,18 @@ impl App {
                 Err(err) => log::error!("viewport failed: {err}"),
             }
         }
-        let info = FrameInfo {
-            time: started.elapsed().as_secs_f32(),
-            frame: *frames_drawn,
-        };
+        let info = FrameInfo::new(started.elapsed().as_secs_f32(), *frames_drawn);
+        // Move the camera before the viewport draws, so the picture follows
+        // the mouse with no delay.
+        let camera_moved = !out.camera_input.is_idle();
+        if let Some(viewport) = viewport.as_mut() {
+            viewport.camera_mut().apply(&out.camera_input);
+        }
         let animated = viewport_shown && viewport.as_ref().is_some_and(|v| v.animated());
         // The first time the viewport appears, egui has not seen its texture
         // yet, so show it on the next frame.
         let first_time = viewport_shown && texture.is_none();
-        let repaint_now = frame.repaint_delay.is_zero() || animated || first_time;
+        let repaint_now = frame.repaint_delay.is_zero() || animated || first_time || camera_moved;
         let clear = stage_color(state.stage);
 
         let result = gpu.render(|ctx, device, cmd, target| {
@@ -331,7 +334,8 @@ fn sync_viewport(
             }
         }
         _ => {
-            let created = Viewport::new(ctx, extent, Box::new(TestPattern::new()))?;
+            let renderer = GridRenderer::new(ctx, VIEWPORT_FORMAT)?;
+            let created = Viewport::new(ctx, extent, Box::new(renderer))?;
             *texture = Some(host.register_image(created.view())?);
             log::info!("viewport ready: {}", created.renderer_name());
             *viewport = Some(created);
