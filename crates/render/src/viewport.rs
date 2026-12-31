@@ -14,6 +14,7 @@ pub const FORMAT: vk::Format = vk::Format::R8G8B8A8_UNORM;
 /// Must be dropped before the `Gpu` it was made from, and only after egui has
 /// stopped showing its image.
 pub struct Viewport {
+    device: ash::Device,
     image: Image,
     renderer: Box<dyn Renderer>,
     camera: OrbitCamera,
@@ -30,6 +31,7 @@ impl Viewport {
         let image = create_image(ctx, extent)?;
         renderer.resize(ctx, extent)?;
         Ok(Self {
+            device: ctx.device.clone(),
             image,
             renderer,
             camera: OrbitCamera::default(),
@@ -183,4 +185,14 @@ fn barrier(device: &ash::Device, cmd: vk::CommandBuffer, image: vk::Image, b: Ba
         })];
     let dependency = vk::DependencyInfo::default().image_memory_barriers(&barriers);
     unsafe { device.cmd_pipeline_barrier2(cmd, &dependency) };
+}
+
+impl Drop for Viewport {
+    fn drop(&mut self) {
+        // The last frames may still be drawing into the image or sampling it
+        // through egui. Destroying it under them is invalid.
+        if let Err(err) = unsafe { self.device.device_wait_idle() } {
+            log::warn!("device_wait_idle failed: {err}");
+        }
+    }
 }
