@@ -8,5 +8,6 @@ repository.workspace = true
 keywords.workspace = true
 
 [dependencies]
+glam.workspace = true
 gpu.path = "../gpu"
 log.workspace = true

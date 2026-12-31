@@ -1,7 +1,7 @@
 use std::{sync::Arc, time::Instant};
 
 use gpu::{Context, ContextOptions, Gpu, ash::vk};
-use render::{FrameInfo, GridRenderer, VIEWPORT_FORMAT, Viewport};
+use render::{FrameInfo, SceneRenderer, VIEWPORT_FORMAT, Viewport};
 use ui::UiHost;
 use winit::{
     application::ApplicationHandler,
@@ -334,7 +334,7 @@ fn sync_viewport(
             }
         }
         _ => {
-            let renderer = GridRenderer::new(ctx, VIEWPORT_FORMAT)?;
+            let renderer = SceneRenderer::new(ctx, VIEWPORT_FORMAT)?;
             let created = Viewport::new(ctx, extent, Box::new(renderer))?;
             *texture = Some(host.register_image(created.view())?);
             log::info!("viewport ready: {}", created.renderer_name());

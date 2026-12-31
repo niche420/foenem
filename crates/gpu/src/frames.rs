@@ -32,6 +32,28 @@ impl Target {
     /// Starts a render pass over the whole image, cleared to `clear`.
     /// The image is already in the right layout when `draw` hands it over.
     pub fn begin_rendering(&self, device: &ash::Device, cmd: vk::CommandBuffer, clear: [f32; 4]) {
+        self.begin(device, cmd, clear, None);
+    }
+
+    /// Like `begin_rendering`, plus a depth buffer cleared to 1.0 (the far
+    /// plane). `depth_view` must be in `DEPTH_ATTACHMENT_OPTIMAL`.
+    pub fn begin_rendering_with_depth(
+        &self,
+        device: &ash::Device,
+        cmd: vk::CommandBuffer,
+        clear: [f32; 4],
+        depth_view: vk::ImageView,
+    ) {
+        self.begin(device, cmd, clear, Some(depth_view));
+    }
+
+    fn begin(
+        &self,
+        device: &ash::Device,
+        cmd: vk::CommandBuffer,
+        clear: [f32; 4],
+        depth_view: Option<vk::ImageView>,
+    ) {
         let attachments = [vk::RenderingAttachmentInfo::default()
             .image_view(self.view)
             .image_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)
@@ -40,13 +62,30 @@ impl Target {
             .clear_value(vk::ClearValue {
                 color: vk::ClearColorValue { float32: clear },
             })];
-        let info = vk::RenderingInfo::default()
+        let depth_attachment = depth_view.map(|view| {
+            vk::RenderingAttachmentInfo::default()
+                .image_view(view)
+                .image_layout(vk::ImageLayout::DEPTH_ATTACHMENT_OPTIMAL)
+                .load_op(vk::AttachmentLoadOp::CLEAR)
+                // Nothing reads the depth afterwards.
+                .store_op(vk::AttachmentStoreOp::DONT_CARE)
+                .clear_value(vk::ClearValue {
+                    depth_stencil: vk::ClearDepthStencilValue {
+                        depth: 1.0,
+                        stencil: 0,
+                    },
+                })
+        });
+        let mut info = vk::RenderingInfo::default()
             .render_area(vk::Rect2D {
                 offset: vk::Offset2D { x: 0, y: 0 },
                 extent: self.extent,
             })
             .layer_count(1)
             .color_attachments(&attachments);
+        if let Some(depth) = depth_attachment.as_ref() {
+            info = info.depth_attachment(depth);
+        }
         unsafe { device.cmd_begin_rendering(cmd, &info) };
     }
 

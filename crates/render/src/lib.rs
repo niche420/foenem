@@ -6,14 +6,17 @@
 
 mod camera;
 mod grid_mesh;
-mod grid_renderer;
-mod math;
+mod mesh;
 mod renderer;
+mod scene;
+mod shaders;
 mod test_pattern;
 mod viewport;
+mod pass;
 
 pub use camera::{CameraInput, OrbitCamera};
-pub use grid_renderer::GridRenderer;
+pub use mesh::{Mesh, MeshVertex};
 pub use renderer::{FrameInfo, Renderer};
+pub use scene::SceneRenderer;
 pub use test_pattern::TestPattern;
 pub use viewport::{FORMAT as VIEWPORT_FORMAT, Viewport};

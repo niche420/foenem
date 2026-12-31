@@ -135,7 +135,8 @@ impl Drop for Buffer {
     }
 }
 
-/// A 2D `vk::Image` with its memory and a colour view over all of it.
+/// A 2D `vk::Image` with its memory and a view over all of it (colour or
+/// depth, depending on how it was made).
 /// Freed on drop, which must happen before the `Context` is dropped.
 pub struct Image {
     device: ash::Device,
@@ -156,6 +157,41 @@ impl Image {
         extent: vk::Extent2D,
         format: vk::Format,
         usage: vk::ImageUsageFlags,
+        name: &str,
+    ) -> Result<Self> {
+        Self::create(
+            ctx,
+            extent,
+            format,
+            usage,
+            vk::ImageAspectFlags::COLOR,
+            name,
+        )
+    }
+
+    /// The format `new_depth` uses. Pipelines that test against a depth image
+    /// need to be told this.
+    pub const DEPTH_FORMAT: vk::Format = vk::Format::D32_SFLOAT;
+
+    /// A depth buffer: `DEPTH_FORMAT`, usable as a depth attachment, in the
+    /// `UNDEFINED` layout.
+    pub fn new_depth(ctx: &Context, extent: vk::Extent2D, name: &str) -> Result<Self> {
+        Self::create(
+            ctx,
+            extent,
+            Self::DEPTH_FORMAT,
+            vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT,
+            vk::ImageAspectFlags::DEPTH,
+            name,
+        )
+    }
+
+    fn create(
+        ctx: &Context,
+        extent: vk::Extent2D,
+        format: vk::Format,
+        usage: vk::ImageUsageFlags,
+        aspect: vk::ImageAspectFlags,
         name: &str,
     ) -> Result<Self> {
         let device = ctx.device.clone();
@@ -212,7 +248,7 @@ impl Image {
             .view_type(vk::ImageViewType::TYPE_2D)
             .format(format)
             .subresource_range(vk::ImageSubresourceRange {
-                aspect_mask: vk::ImageAspectFlags::COLOR,
+                aspect_mask: aspect,
                 base_mip_level: 0,
                 level_count: 1,
                 base_array_layer: 0,

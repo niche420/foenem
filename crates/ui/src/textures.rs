@@ -104,8 +104,7 @@ impl Textures {
     pub fn add_external(&mut self, view: vk::ImageView) -> Result<TextureId> {
         let sampler = self.sampler(&egui::TextureOptions::LINEAR)?;
         let set = self.make_set(view, sampler)?;
-        let n = self.next_external;
-        self.next_external += 1;
+        let n = self.next_external.wrapping_add(1);
         self.external.insert(n, set);
         Ok(TextureId::User(n))
     }

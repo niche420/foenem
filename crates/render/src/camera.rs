@@ -1,6 +1,9 @@
 //! An orbit camera: it circles a target point, like most 3D editors.
 
-use crate::math::{self, Mat4, Vec3};
+use glam::{
+    Mat4, Vec3,
+    camera::rh::{proj::vulkan, view},
+};
 
 /// What the user did to the camera this frame, in screen points.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -41,7 +44,7 @@ pub struct OrbitCamera {
 impl Default for OrbitCamera {
     fn default() -> Self {
         Self {
-            target: [0.0, 0.0, 0.0],
+            target: Vec3::ZERO,
             distance: 8.0,
             yaw: 0.6,
             pitch: 0.45,
@@ -54,23 +57,26 @@ impl Default for OrbitCamera {
 
 impl OrbitCamera {
     pub fn eye(&self) -> Vec3 {
-        let offset = [
+        let offset = Vec3::new(
             self.pitch.cos() * self.yaw.sin(),
             self.pitch.sin(),
             self.pitch.cos() * self.yaw.cos(),
-        ];
-        math::add(self.target, math::scale(offset, self.distance))
+        );
+        self.target + offset * self.distance
     }
 
     pub fn view(&self) -> Mat4 {
-        math::look_at(self.eye(), self.target, [0.0, 1.0, 0.0])
+        view::look_at_mat4(self.eye(), self.target, Vec3::Y)
+    }
+
+    /// Vulkan's conventions: depth from 0 (near) to 1 (far), and clip-space
+    /// Y pointing down, so the picture is not upside down.
+    pub fn projection(&self, aspect: f32) -> Mat4 {
+        vulkan::perspective(self.fov_y, aspect, self.near, self.far)
     }
 
     pub fn view_proj(&self, aspect: f32) -> Mat4 {
-        math::mul(
-            math::perspective(self.fov_y, aspect, self.near, self.far),
-            self.view(),
-        )
+        self.projection(aspect) * self.view()
     }
 
     /// Applies one frame of mouse input.
@@ -90,12 +96,11 @@ impl OrbitCamera {
     /// Slides the target sideways and up/down in the screen's plane. The
     /// further away the camera is, the further a drag moves it.
     pub fn pan(&mut self, dx: f32, dy: f32) {
-        let forward = math::normalize(math::sub(self.target, self.eye()));
-        let right = math::normalize(math::cross(forward, [0.0, 1.0, 0.0]));
-        let up = math::cross(right, forward);
+        let forward = (self.target - self.eye()).normalize();
+        let right = forward.cross(Vec3::Y).normalize();
+        let up = right.cross(forward);
         let k = self.distance * 0.0016;
-        let shift = math::add(math::scale(right, -dx * k), math::scale(up, dy * k));
-        self.target = math::add(self.target, shift);
+        self.target += right * (-dx * k) + up * (dy * k);
     }
 
     /// Moves towards the target (positive) or away from it (negative).
@@ -109,15 +114,10 @@ impl OrbitCamera {
 mod tests {
     use super::*;
 
-    fn dist(a: Vec3, b: Vec3) -> f32 {
-        let d = math::sub(a, b);
-        math::dot(d, d).sqrt()
-    }
-
     #[test]
     fn eye_is_distance_away_from_the_target() {
         let cam = OrbitCamera::default();
-        assert!((dist(cam.eye(), cam.target) - cam.distance).abs() < 1e-4);
+        assert!((cam.eye().distance(cam.target) - cam.distance).abs() < 1e-4);
     }
 
     #[test]
@@ -126,7 +126,7 @@ mod tests {
         for _ in 0..50 {
             cam.orbit(13.0, -7.0);
         }
-        assert!((dist(cam.eye(), cam.target) - cam.distance).abs() < 1e-3);
+        assert!((cam.eye().distance(cam.target) - cam.distance).abs() < 1e-3);
     }
 
     #[test]
@@ -160,15 +160,37 @@ mod tests {
         let mut cam = OrbitCamera::default();
         let before = cam.target;
         cam.pan(40.0, 20.0);
-        assert!(dist(cam.target, before) > 0.01);
-        assert!((dist(cam.eye(), cam.target) - cam.distance).abs() < 1e-3);
+        assert!(cam.target.distance(before) > 0.01);
+        assert!((cam.eye().distance(cam.target) - cam.distance).abs() < 1e-3);
     }
 
     #[test]
     fn the_target_stays_centred_on_screen() {
         let cam = OrbitCamera::default();
-        let p = math::project(cam.view_proj(1.6), cam.target);
-        assert!(p[0].abs() < 1e-4 && p[1].abs() < 1e-4);
+        let p = cam.view_proj(1.6).project_point3(cam.target);
+        assert!(p.x.abs() < 1e-4 && p.y.abs() < 1e-4);
+        assert!(p.z > 0.0 && p.z < 1.0, "depth {}", p.z);
+    }
+
+    #[test]
+    fn near_and_far_planes_map_to_zero_and_one() {
+        let cam = OrbitCamera::default();
+        let proj = cam.projection(1.0);
+        assert!(proj.project_point3(Vec3::new(0.0, 0.0, -cam.near)).z.abs() < 1e-4);
+        assert!((proj.project_point3(Vec3::new(0.0, 0.0, -cam.far)).z - 1.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn right_is_right_and_up_is_up() {
+        // Vulkan's clip-space Y points down, so "up" on screen is negative Y.
+        let cam = OrbitCamera {
+            yaw: 0.0,
+            pitch: 0.0,
+            ..Default::default()
+        };
+        let vp = cam.view_proj(1.0);
+        assert!(vp.project_point3(Vec3::X).x > 0.0);
+        assert!(vp.project_point3(Vec3::Y).y < 0.0);
     }
 
     #[test]

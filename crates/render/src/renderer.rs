@@ -12,7 +12,7 @@ pub struct FrameInfo {
     pub frame: u64,
     /// The camera's view and projection multiplied together, column-major.
     /// The viewport fills this in from its camera.
-    pub view_proj: [[f32; 4]; 4],
+    pub view_proj: glam::Mat4,
 }
 
 impl FrameInfo {
@@ -20,7 +20,7 @@ impl FrameInfo {
         Self {
             time,
             frame,
-            view_proj: crate::math::IDENTITY,
+            view_proj: glam::Mat4::IDENTITY,
         }
     }
 }
