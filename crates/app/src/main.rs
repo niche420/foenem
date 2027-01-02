@@ -6,11 +6,13 @@ mod app;
 mod command;
 mod error;
 mod event;
+mod files;
+mod jobs;
 mod logging;
 mod project;
+mod recent;
 mod stage;
 mod state;
-mod jobs;
 mod view;
 
 fn main() -> Result<()> {

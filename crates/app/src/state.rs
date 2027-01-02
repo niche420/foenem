@@ -1,6 +1,10 @@
+use std::path::PathBuf;
+
 use crate::{
     command::Command,
     jobs::{JobEvent, JobId, JobKind, JobUpdate},
+    project::Project,
+    recent,
     stage::Stage,
 };
 
@@ -21,11 +25,24 @@ pub struct JobInfo {
     pub status: JobStatus,
 }
 
+/// The project the user is working on.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OpenProject {
+    pub project: Project,
+    /// Where it is saved. `None` until the first save.
+    pub path: Option<PathBuf>,
+}
+
 #[derive(Debug)]
 pub struct AppState {
     pub stage: Stage,
     pub jobs: Vec<JobInfo>,
     next_job_id: JobId,
+    pub project: Option<OpenProject>,
+    /// Recently opened or saved projects, newest first.
+    pub recent: Vec<PathBuf>,
+    /// An error for the user to read, shown until dismissed.
+    pub notice: Option<String>,
 }
 
 impl Default for AppState {
@@ -34,29 +51,50 @@ impl Default for AppState {
             stage: Stage::default(),
             jobs: Vec::new(),
             next_job_id: 1,
+            project: None,
+            recent: Vec::new(),
+            notice: None,
         }
     }
 }
 
 /// What the window shell has to do after a command was handled
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Effect {
     /// Nothing visible changed
     None,
     /// State changed. Update the title and redraw.
     Changed,
     /// Start a thread for this job. The state only describes the job, the
-    /// shell builds it, so `Effect` stays plain `Copy` data.
+    /// shell builds it, so `Effect` stays plain data.
     StartJob { id: JobId, kind: JobKind },
     /// Tell the job to stop
     CancelJob(JobId),
     /// The job sent its last event. Join its thread, then refresh the window.
     JobEnded(JobId),
+    /// Show a file dialog, then send `Command::OpenProject` with the choice
+    PickOpenPath,
+    /// Show a file dialog, then send `Command::SaveProjectTo` with the choice
+    PickSavePath,
+    /// Read this project file, then send `Command::ProjectLoaded`
+    LoadProject(PathBuf),
+    /// Write the open project to this path, then send `Command::ProjectSaved`
+    SaveProject(PathBuf),
+    /// The recent list changed: store it, then refresh the window
+    RecentChanged,
     /// Shut the app down
     Exit,
 }
 
 impl AppState {
+    /// A fresh state that remembers these recent projects.
+    pub fn with_recent(recent: Vec<PathBuf>) -> Self {
+        Self {
+            recent,
+            ..Self::default()
+        }
+    }
+
     /// The one place commands are handled
     pub fn update(&mut self, command: Command) -> Effect {
         log::debug!("command: {command:?}");
@@ -88,6 +126,63 @@ impl AppState {
                 _ => Effect::None,
             },
             Command::JobEvent(event) => self.apply_job_event(event),
+            Command::NewProject => {
+                self.project = Some(OpenProject {
+                    project: Project::new("Untitled project"),
+                    path: None,
+                });
+                self.notice = None;
+                self.go_to_forced(Stage::Capture)
+            }
+            Command::RequestOpen => Effect::PickOpenPath,
+            Command::OpenProject(path) => Effect::LoadProject(path),
+            Command::ProjectLoaded { project, path } => {
+                recent::push(&mut self.recent, path.clone());
+                self.project = Some(OpenProject {
+                    project,
+                    path: Some(path),
+                });
+                self.notice = None;
+                self.stage = Stage::Capture;
+                Effect::RecentChanged
+            }
+            Command::RequestSave => match &self.project {
+                Some(OpenProject {
+                         path: Some(path), ..
+                     }) => Effect::SaveProject(path.clone()),
+                Some(_) => Effect::PickSavePath,
+                None => Effect::None,
+            },
+            Command::RequestSaveAs => match self.project {
+                Some(_) => Effect::PickSavePath,
+                None => Effect::None,
+            },
+            Command::SaveProjectTo(path) => match self.project {
+                Some(_) => Effect::SaveProject(path),
+                None => Effect::None,
+            },
+            Command::ProjectSaved(path) => {
+                if let Some(open) = &mut self.project {
+                    open.path = Some(path.clone());
+                }
+                recent::push(&mut self.recent, path);
+                self.notice = None;
+                Effect::RecentChanged
+            }
+            Command::CloseProject => {
+                self.project = None;
+                self.stage = Stage::Home;
+                Effect::Changed
+            }
+            Command::ShowError(message) => {
+                log::warn!("{message}");
+                self.notice = Some(message);
+                Effect::Changed
+            }
+            Command::DismissNotice => {
+                self.notice = None;
+                Effect::Changed
+            }
             Command::Quit => Effect::Exit,
         }
     }
@@ -104,9 +199,13 @@ impl AppState {
             .find(|job| matches!(job.status, JobStatus::Running(_)))
     }
 
-    /// Window title: the stage, plus progress while a job runs
+    /// Window title: the project, the stage, plus progress while a job runs
     pub fn title(&self) -> String {
-        let base = self.stage.title();
+        let stage = self.stage.title();
+        let base = match &self.project {
+            Some(open) => format!("{} | {stage}", open.project.name),
+            None => stage,
+        };
         match self.latest_running_job() {
             Some(JobInfo {
                      name,
@@ -139,6 +238,13 @@ impl AppState {
         } else {
             Effect::Changed
         }
+    }
+
+    /// Like `go_to`, but reports a change even if the stage stays the same,
+    /// for when something else changed too.
+    fn go_to_forced(&mut self, stage: Stage) -> Effect {
+        self.stage = stage;
+        Effect::Changed
     }
 
     fn go_to(&mut self, stage: Stage) -> Effect {
@@ -302,5 +408,106 @@ mod tests {
         state.update(Command::StartJob(JobKind::Demo));
         state.update(ended(2, JobUpdate::Finished));
         assert_eq!(state.latest_running_job().map(|j| j.id), Some(1));
+    }
+
+    fn sample_project() -> Project {
+        Project::new("Kitchen")
+    }
+
+    #[test]
+    fn new_project_opens_capture_with_an_unsaved_project() {
+        let mut state = AppState::default();
+        assert_eq!(state.update(Command::NewProject), Effect::Changed);
+        assert_eq!(state.stage, Stage::Capture);
+        let open = state.project.as_ref().unwrap();
+        assert_eq!(open.path, None);
+        assert_eq!(state.title(), "Untitled project | Studio - Capture");
+    }
+
+    #[test]
+    fn open_goes_through_a_dialog_then_a_load() {
+        let mut state = AppState::default();
+        assert_eq!(state.update(Command::RequestOpen), Effect::PickOpenPath);
+        let path = PathBuf::from("kitchen.foenem");
+        assert_eq!(
+            state.update(Command::OpenProject(path.clone())),
+            Effect::LoadProject(path.clone())
+        );
+        // Nothing is open until the load actually worked.
+        assert!(state.project.is_none());
+
+        let effect = state.update(Command::ProjectLoaded {
+            project: sample_project(),
+            path: path.clone(),
+        });
+        assert_eq!(effect, Effect::RecentChanged);
+        assert_eq!(state.stage, Stage::Capture);
+        assert_eq!(state.recent, vec![path.clone()]);
+        assert_eq!(state.project.as_ref().unwrap().path, Some(path));
+    }
+
+    #[test]
+    fn save_asks_for_a_path_only_when_there_is_none() {
+        let mut state = AppState::default();
+        assert_eq!(state.update(Command::RequestSave), Effect::None);
+
+        state.update(Command::NewProject);
+        assert_eq!(state.update(Command::RequestSave), Effect::PickSavePath);
+
+        let path = PathBuf::from("a.foenem");
+        assert_eq!(
+            state.update(Command::SaveProjectTo(path.clone())),
+            Effect::SaveProject(path.clone())
+        );
+        // The path is only recorded once writing succeeded.
+        assert_eq!(state.project.as_ref().unwrap().path, None);
+        assert_eq!(
+            state.update(Command::ProjectSaved(path.clone())),
+            Effect::RecentChanged
+        );
+        assert_eq!(state.project.as_ref().unwrap().path, Some(path.clone()));
+
+        assert_eq!(
+            state.update(Command::RequestSave),
+            Effect::SaveProject(path)
+        );
+        assert_eq!(state.update(Command::RequestSaveAs), Effect::PickSavePath);
+    }
+
+    #[test]
+    fn recent_keeps_newest_first_without_repeats() {
+        let mut state = AppState::default();
+        for name in ["a.foenem", "b.foenem", "a.foenem"] {
+            state.update(Command::ProjectLoaded {
+                project: sample_project(),
+                path: PathBuf::from(name),
+            });
+        }
+        assert_eq!(state.recent, ["a.foenem", "b.foenem"].map(PathBuf::from));
+    }
+
+    #[test]
+    fn closing_returns_home() {
+        let mut state = AppState::default();
+        state.update(Command::NewProject);
+        assert_eq!(state.update(Command::CloseProject), Effect::Changed);
+        assert!(state.project.is_none());
+        assert_eq!(state.stage, Stage::Home);
+    }
+
+    #[test]
+    fn errors_show_until_dismissed_and_a_success_clears_them() {
+        let mut state = AppState::default();
+        state.update(Command::ShowError("no such file".into()));
+        assert_eq!(state.notice.as_deref(), Some("no such file"));
+        state.update(Command::DismissNotice);
+        assert_eq!(state.notice, None);
+
+        state.update(Command::ShowError("again".into()));
+        state.update(Command::ProjectLoaded {
+            project: sample_project(),
+            path: PathBuf::from("x.foenem"),
+        });
+        assert_eq!(state.notice, None);
     }
 }

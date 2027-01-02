@@ -15,6 +15,7 @@ use winit::{
 use crate::{
     command::Command,
     event::{AppEvent, EventSender},
+    files,
     jobs::{JobKind, JobManager, Notify},
     stage::Stage,
     state::{AppState, Effect},
@@ -50,7 +51,7 @@ impl App {
             ui: None,
             gpu: None,
             window: None,
-            state: AppState::default(),
+            state: AppState::with_recent(files::load_recent()),
             events,
             jobs: JobManager::new(notify),
             started: Instant::now(),
@@ -67,6 +68,25 @@ impl App {
             Effect::CancelJob(id) => self.jobs.cancel(id),
             Effect::JobEnded(id) => {
                 self.jobs.forget(id);
+                self.refresh_window();
+            }
+            Effect::PickOpenPath => files::pick_open_path(&self.events),
+            Effect::PickSavePath => {
+                let name = self
+                    .state
+                    .project
+                    .as_ref()
+                    .map(|open| open.project.name.as_str());
+                files::pick_save_path(&self.events, name.unwrap_or("Untitled project"));
+            }
+            Effect::LoadProject(path) => files::load_project(&self.events, path),
+            Effect::SaveProject(path) => {
+                if let Some(open) = &self.state.project {
+                    files::save_project(&self.events, &open.project, path);
+                }
+            }
+            Effect::RecentChanged => {
+                files::store_recent(&self.state.recent);
                 self.refresh_window();
             }
             Effect::Exit => {

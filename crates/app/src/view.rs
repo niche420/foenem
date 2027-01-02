@@ -25,6 +25,7 @@ pub struct Output {
 pub fn show(ui: &mut egui::Ui, state: &AppState, viewport: Option<egui::TextureId>) -> Output {
     let mut out = Output::default();
     let commands = &mut out.commands;
+    shortcuts(ui, commands);
 
     egui::Panel::top("stepper").show(ui, |ui| {
         stepper(ui, state, commands);
@@ -35,6 +36,7 @@ pub fn show(ui: &mut egui::Ui, state: &AppState, viewport: Option<egui::TextureI
     let viewport_size = &mut out.viewport_size;
     let camera_input = &mut out.camera_input;
     egui::CentralPanel::default().show(ui, |ui| match state.stage {
+        Stage::Home => home(ui, state, commands),
         Stage::Compose => *viewport_size = viewport_area(ui, viewport, camera_input),
         stage => screen(ui, stage),
     });
@@ -105,10 +107,111 @@ fn stepper(ui: &mut egui::Ui, state: &AppState, commands: &mut Vec<Command>) {
                 commands.push(Command::SetStage(stage));
             }
         }
+        if let Some(open) = &state.project {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.button("Save").clicked() {
+                    commands.push(Command::RequestSave);
+                }
+                ui.weak(&open.project.name);
+            });
+        }
+    });
+}
+
+/// Ctrl+N, Ctrl+O and Ctrl+S (Cmd on a Mac).
+fn shortcuts(ui: &mut egui::Ui, commands: &mut Vec<Command>) {
+    use egui::{Key, KeyboardShortcut, Modifiers};
+    let shortcut = |key| KeyboardShortcut::new(Modifiers::COMMAND, key);
+    let save_as = KeyboardShortcut::new(Modifiers::COMMAND | Modifiers::SHIFT, Key::S);
+    ui.input_mut(|input| {
+        // The most specific shortcut first: Ctrl+Shift+S must not also save.
+        if input.consume_shortcut(&save_as) {
+            commands.push(Command::RequestSaveAs);
+        } else if input.consume_shortcut(&shortcut(Key::S)) {
+            commands.push(Command::RequestSave);
+        }
+        if input.consume_shortcut(&shortcut(Key::O)) {
+            commands.push(Command::RequestOpen);
+        }
+        if input.consume_shortcut(&shortcut(Key::N)) {
+            commands.push(Command::NewProject);
+        }
+    });
+}
+
+/// The start page: new, open, continue, and the recent projects.
+fn home(ui: &mut egui::Ui, state: &AppState, commands: &mut Vec<Command>) {
+    ui.vertical_centered(|ui| {
+        ui.set_max_width(420.0);
+        ui.add_space(ui.available_height() * 0.15);
+        ui.heading("foenem");
+        ui.weak("A studio for neural rendering");
+        ui.add_space(20.0);
+
+        if let Some(open) = &state.project {
+            if ui
+                .add_sized(
+                    [260.0, 32.0],
+                    egui::Button::new(format!("Continue: {}", open.project.name)),
+                )
+                .clicked()
+            {
+                commands.push(Command::SetStage(Stage::Capture));
+            }
+            ui.horizontal(|ui| {
+                if ui.button("Save as...").clicked() {
+                    commands.push(Command::RequestSaveAs);
+                }
+                if ui.button("Close project").clicked() {
+                    commands.push(Command::CloseProject);
+                }
+            });
+            ui.add_space(12.0);
+        }
+
+        if ui
+            .add_sized([260.0, 32.0], egui::Button::new("New project   Ctrl+N"))
+            .clicked()
+        {
+            commands.push(Command::NewProject);
+        }
+        if ui
+            .add_sized([260.0, 32.0], egui::Button::new("Open project...   Ctrl+O"))
+            .clicked()
+        {
+            commands.push(Command::RequestOpen);
+        }
+
+        if !state.recent.is_empty() {
+            ui.add_space(24.0);
+            ui.label("Recent");
+            ui.separator();
+            for path in &state.recent {
+                let name = path.file_stem().map_or_else(
+                    || path.display().to_string(),
+                    |s| s.to_string_lossy().into_owned(),
+                );
+                if ui
+                    .add(egui::Button::new(name).frame(false))
+                    .on_hover_text(path.display().to_string())
+                    .clicked()
+                {
+                    commands.push(Command::OpenProject(path.clone()));
+                }
+            }
+        }
     });
 }
 
 fn status_bar(ui: &mut egui::Ui, state: &AppState, commands: &mut Vec<Command>) {
+    if let Some(notice) = &state.notice {
+        ui.horizontal(|ui| {
+            ui.colored_label(egui::Color32::from_rgb(230, 110, 100), notice);
+            if ui.button("Dismiss").clicked() {
+                commands.push(Command::DismissNotice);
+            }
+        });
+    }
     ui.horizontal(|ui| match state.latest_running_job() {
         Some(job) => {
             let progress = match job.status {
