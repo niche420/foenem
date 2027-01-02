@@ -132,11 +132,10 @@ impl Textures {
 
     /// Forgets an external texture. Call before destroying its image.
     pub fn remove_external(&mut self, ctx: &Context, id: TextureId) {
-        if let TextureId::User(n) = id {
-            if let Some(set) = self.external.remove(&n) {
-                ctx.wait_idle();
-                self.release_set(set);
-            }
+        if let TextureId::User(n) = id
+            && let Some(set) = self.external.remove(&n) {
+            ctx.wait_idle();
+            self.release_set(set);
         }
     }
 

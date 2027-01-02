@@ -102,7 +102,7 @@ pub struct PickedDevice {
 }
 
 impl PickedDevice {
-    pub unsafe fn into_ash(&self, instance: &ash::Instance) -> crate::Result<ash::Device> {
+    pub unsafe fn create_device(&self, instance: &ash::Instance) -> crate::Result<ash::Device> {
         let priorities = [1.0_f32];
         let queue_infos = [vk::DeviceQueueCreateInfo::default()
             .queue_family_index(self.queue_family)

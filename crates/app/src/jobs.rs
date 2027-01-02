@@ -150,10 +150,9 @@ impl JobManager {
 
     /// Call after a job's terminal event arrives. Joins the finished thread.
     pub fn forget(&mut self, id: JobId) {
-        if let Some(running) = self.running.remove(&id) {
-            if running.handle.join().is_err() {
-                log::warn!("job {id} thread ended abnormally");
-            }
+        if let Some(running) = self.running.remove(&id)
+            && running.handle.join().is_err() {
+            log::warn!("job {id} thread ended abnormally");
         }
     }
 

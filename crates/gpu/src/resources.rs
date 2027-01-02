@@ -127,10 +127,9 @@ impl Buffer {
 impl Drop for Buffer {
     fn drop(&mut self) {
         unsafe { self.device.destroy_buffer(self.handle, None) };
-        if let Some(allocation) = self.allocation.take() {
-            if let Err(err) = lock(&self.allocator).free(allocation) {
-                log::warn!("could not free a buffer allocation: {err}");
-            }
+        if let Some(allocation) = self.allocation.take()
+            && let Err(err) = lock(&self.allocator).free(allocation) {
+            log::warn!("could not free a buffer allocation: {err}");
         }
     }
 }
@@ -281,10 +280,9 @@ impl Drop for Image {
             self.device.destroy_image_view(self.view, None);
             self.device.destroy_image(self.handle, None);
         }
-        if let Some(allocation) = self.allocation.take() {
-            if let Err(err) = lock(&self.allocator).free(allocation) {
-                log::warn!("could not free an image allocation: {err}");
-            }
+        if let Some(allocation) = self.allocation.take()
+            && let Err(err) = lock(&self.allocator).free(allocation) {
+            log::warn!("could not free an image allocation: {err}");
         }
     }
 }

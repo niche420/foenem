@@ -11,7 +11,7 @@ use std::{
 use ash::{ext, khr, vk};
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
-use crate::{GpuError, Result};
+use crate::Result;
 
 const VALIDATION_LAYER: &CStr = c"VK_LAYER_KHRONOS_validation";
 
@@ -109,7 +109,7 @@ impl Context {
         };
         log::info!("using GPU: {}", picked.name);
 
-        let device = match unsafe { picked.into_ash(&instance) } {
+        let device = match unsafe { picked.create_device(&instance) } {
             Ok(device) => device,
             Err(err) => {
                 unsafe {

@@ -16,7 +16,7 @@ use gpu::{
 };
 
 use crate::{
-    pipeline::{EguiPipeline, VERTEX_SIZE},
+    pipeline::EguiPipeline,
     textures::Textures,
 };
 
@@ -336,6 +336,7 @@ fn scissor_for(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::pipeline::VERTEX_SIZE;
 
     fn extent(width: u32, height: u32) -> vk::Extent2D {
         vk::Extent2D { width, height }
